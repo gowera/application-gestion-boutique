@@ -15,6 +15,7 @@ import { useSettings } from "@/lib/currency";
 import { Mail, MessageCircle, Phone, Send, Users } from "lucide-react";
 import { toast } from "sonner";
 import { LocalUnavailable } from "@/components/admin/local-unavailable";
+import { offlineQueryFn } from "@/lib/offline/query";
 
 export const Route = createFileRoute("/_authenticated/admin/messages")({ component: RoutePage });
 
@@ -57,12 +58,12 @@ function InboxTab() {
 
   const { data } = useQuery({
     queryKey: ["quote-requests", filter],
-    queryFn: async () => {
+    queryFn: offlineQueryFn(`query:quote-requests:${filter}`, async () => {
       const q = supabase.from("quote_requests").select("*").order("created_at", { ascending: false });
       const { data, error } = filter === "all" ? await q : await q.eq("status", filter as "new" | "read" | "replied" | "closed");
       if (error) throw error;
       return (data ?? []) as QuoteRequest[];
-    },
+    }, "table:quote_requests", (rows) => rows.filter((raw) => filter === "all" || (raw as Record<string, unknown>)["status"] === filter) as QuoteRequest[]),
   });
 
   const mark = useMutation({
@@ -123,7 +124,9 @@ function ThreadDialog({ request, onClose, onMark }: { request: QuoteRequest | nu
   const { data: replies } = useQuery({
     queryKey: ["replies", request?.id],
     enabled: !!request,
-    queryFn: async () => ((await supabase.from("message_replies").select("*").eq("quote_request_id", request!.id).order("created_at")).data ?? []) as Reply[],
+    queryFn: offlineQueryFn(`query:message-replies:${request?.id ?? ""}`, async () => ((await supabase.from("message_replies").select("*").eq("quote_request_id", request!.id).order("created_at")).data ?? []) as Reply[], "table:message_replies", (rows) => rows.map((raw) => raw as Reply)
+      .filter((row) => row.quote_request_id === request?.id)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))),
   });
 
   const send = useMutation({
@@ -221,7 +224,9 @@ function BroadcastTab() {
 
   const { data: customers } = useQuery({
     queryKey: ["customers-broadcast"],
-    queryFn: async () => ((await supabase.from("customers").select("id,name,phone,email").eq("is_archived", false).order("name")).data ?? []),
+    queryFn: offlineQueryFn("query:customers-broadcast", async () => ((await supabase.from("customers").select("id,name,phone,email").eq("is_archived", false).order("name")).data ?? []), "table:customers", (rows) => rows.map((raw) => raw as { id: string; name: string; phone: string | null; email: string | null; is_archived: boolean })
+      .filter((row) => row.is_archived === false)
+      .sort((a, b) => a.name.localeCompare(b.name))),
   });
 
   const toggle = (id: string) => {

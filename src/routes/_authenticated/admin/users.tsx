@@ -11,8 +11,11 @@ import { useState } from "react";
 import { toast } from "sonner";
 import type { Database } from "@/integrations/supabase/types";
 import { LocalUnavailable } from "@/components/admin/local-unavailable";
+import { offlineQueryFn } from "@/lib/offline/query";
+import { cacheGet } from "@/lib/offline/store";
 
 type AppRole = Database["public"]["Enums"]["app_role"];
+type UserRow = { id: string; full_name: string | null; phone: string | null; roles: AppRole[] };
 const ROLES: AppRole[] = ["admin", "manager", "caissier", "vendeur", "comptable", "technicien", "livreur", "client"];
 
 export const Route = createFileRoute("/_authenticated/admin/users")({ component: RoutePage });
@@ -27,9 +30,9 @@ function Page() {
   const qc = useQueryClient();
   const [selected, setSelected] = useState<Record<string, AppRole>>({});
 
-  const { data: users } = useQuery({
+  const { data: users } = useQuery<UserRow[]>({
     queryKey: ["users-list"],
-    queryFn: async () => {
+    queryFn: offlineQueryFn("query:users-list", async () => {
       const [{ data: profiles }, { data: roles }] = await Promise.all([
         supabase.from("profiles").select("id, full_name, phone"),
         supabase.from("user_roles").select("user_id, role"),
@@ -38,7 +41,13 @@ function Page() {
         ...p,
         roles: (roles ?? []).filter((r) => r.user_id === p.id).map((r) => r.role as AppRole),
       }));
-    },
+    }, "table:profiles", async (rows) => {
+      const roles = await cacheGet<Array<{ user_id: string; role: AppRole }>>("table:user_roles") ?? [];
+      return (rows as Array<{ id: string; full_name: string | null; phone: string | null }>).map((profile) => ({
+        ...profile,
+        roles: roles.filter((role) => role.user_id === profile.id).map((role) => role.role),
+      }));
+    }),
   });
 
   const addRole = useMutation({

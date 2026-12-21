@@ -22,7 +22,7 @@ export function useCurrentUser() {
   const { data: session, isLoading } = useSession();
   const offline = typeof window !== "undefined" ? getOfflineProfile() : null;
   const localUser = offline ? { id: offline.userId, email: offline.email } : null;
-  return { user: localUser ?? session?.user ?? null, isLoading };
+  return { user: session?.user ?? localUser ?? null, isLoading };
 }
 
 export function useMyRoles() {

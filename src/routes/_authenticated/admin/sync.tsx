@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useSync } from "@/hooks/use-sync";
 import { discardOperation, retryOperation, syncNow } from "@/lib/offline/sync";
 import { outboxList, syncedList, type OutboxOp, type SyncedOp } from "@/lib/offline/store";
-import { bootstrapOfflineData, getBootstrapProgress, subscribeBootstrap } from "@/lib/offline/bootstrap";
+import { getBootstrapProgress, subscribeBootstrap } from "@/lib/offline/bootstrap";
 import { cacheGet } from "@/lib/offline/store";
 import { useCurrentUser } from "@/hooks/use-auth";
 import {
@@ -150,7 +150,15 @@ function Page() {
               size="sm"
               className="gap-2"
               disabled={!online || boot.running || !user}
-              onClick={async () => { if (user) { await bootstrapOfflineData(user.id, true); await refresh(); toast.success("Données du serveur enregistrées localement."); } }}
+              onClick={async () => {
+                if (!user) return;
+                await syncNow(true);
+                const progress = getBootstrapProgress();
+                await refresh();
+                if (!progress.ready) toast.error(progress.error ?? "Impossible de télécharger les données.");
+                else if (progress.error) toast.warning(`Données téléchargées avec des éléments ignorés : ${progress.error}`);
+                else toast.success("Données du serveur enregistrées localement.");
+              }}
             >
               <RefreshCw className={`h-4 w-4 ${boot.running ? "animate-spin" : ""}`} />
               Télécharger les données du serveur

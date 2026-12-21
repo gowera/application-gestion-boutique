@@ -377,7 +377,9 @@ function CreditsTab() {
 
   const { data: allCustomers } = useQuery({
     queryKey: ["customers-all"],
-    queryFn: async () => ((await supabase.from("customers").select("*").eq("is_archived", false).order("name")).data ?? []) as Customer[],
+    queryFn: offlineQueryFn("query:customers-all", async () => ((await supabase.from("customers").select("*").eq("is_archived", false).order("name")).data ?? []) as Customer[], "table:customers", (rows) => rows.map((raw) => raw as Customer)
+      .filter((row) => row.is_archived === false)
+      .sort((a, b) => a.name.localeCompare(b.name))),
   });
 
   return (
@@ -577,12 +579,14 @@ function DebtDetailsDialog({ customer, onClose, onPay }: { customer: Customer | 
   const { data: rows } = useQuery({
     queryKey: ["debt-details", customer?.id],
     enabled: !!customer,
-    queryFn: async () => {
+    queryFn: offlineQueryFn(`query:debt-details:${customer?.id ?? ""}`, async () => {
       const { data, error } = await supabase.from("customer_ledger").select("*")
         .eq("customer_id", customer!.id).order("created_at", { ascending: true });
       if (error) throw error;
       return (data ?? []) as LedgerRow[];
-    },
+    }, "table:customer_ledger", (ledgerRows) => ledgerRows.map((raw) => raw as LedgerRow)
+      .filter((row) => row.customer_id === customer?.id)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))),
   });
 
   const timeline = useMemo(() => {

@@ -15,13 +15,14 @@ export function UserMenu() {
 
   async function signOut() {
     const desktop = typeof window !== "undefined" && Boolean(window.conetecDesktop);
-    if (!desktop) {
+    if (!desktop && navigator.onLine) {
       await supabase.rpc("log_auth_event", { _action: "auth.signout", _metadata: {} }).then(() => {}, () => {});
     }
     await qc.cancelQueries();
     qc.clear();
     clearOfflineUnlocked();
     if (!desktop && navigator.onLine) await supabase.auth.signOut();
+    else if (!desktop) await supabase.auth.signOut({ scope: "local" });
     navigate({ to: "/auth", replace: true });
   }
 

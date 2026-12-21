@@ -4,6 +4,8 @@ Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, config
 const events = [];
 let operations = [];
 let downloadError = null;
+let holdNextDownload = false;
+let releaseDownload;
 mock.module("@/integrations/supabase/client", () => ({ supabase: {
   auth: { getSession: async () => ({ data: { session: { user: { id: "owner" } } } }) },
   rpc: async () => { events.push("upload"); return { error: null }; },
@@ -15,11 +17,17 @@ mock.module("./store", () => ({
   outboxAdd: async () => {}, outboxUpdate: async () => {},
 }));
 mock.module("./bootstrap", () => ({
-  bootstrapOfflineData: async () => { events.push("download"); },
+  bootstrapOfflineData: async () => {
+    events.push("download");
+    if (holdNextDownload) {
+      holdNextDownload = false;
+      await new Promise((resolve) => { releaseDownload = resolve; });
+    }
+  },
   getBootstrapProgress: () => ({ ready: true, error: downloadError }),
 }));
 const { syncNow, getSyncState } = await import("./sync");
-beforeEach(() => { events.length = 0; operations = []; downloadError = null; });
+beforeEach(() => { events.length = 0; operations = []; downloadError = null; holdNextDownload = false; releaseDownload = undefined; });
 test("downloads server records even when no offline writes are queued", async () => {
   await syncNow(true);
   expect(events).toEqual(["download"]);
@@ -33,4 +41,13 @@ test("reports a failed local download instead of successful synchronization", as
   downloadError = "Écriture disque refusée";
   await syncNow(true);
   expect(getSyncState().lastError).toBe("Écriture disque refusée");
+});
+test("queues a forced refresh requested during an active synchronization", async () => {
+  holdNextDownload = true;
+  const launch = syncNow(true);
+  while (!releaseDownload) await new Promise((resolve) => setTimeout(resolve, 0));
+  const reconnect = syncNow(true);
+  releaseDownload();
+  await Promise.all([launch, reconnect]);
+  expect(events).toEqual(["download", "download"]);
 });

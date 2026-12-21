@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Package, ShoppingCart, Receipt, Users, Wallet, Settings as SettingsIcon,
   Inbox, UserCog, Zap, Boxes, Wrench, Home, FolderTree, ChartBar, ShoppingBag, Briefcase, Activity, FileText, Users2, History, RefreshCw,
 } from "lucide-react";
-import { Store } from "lucide-react";
+import appIcon from "@/assets/brand/gestion-stock-icon.png";
 import { useLogoUrl } from "@/lib/logo";
 import { useSettings } from "@/lib/currency";
 import { useAllowedMenus } from "@/lib/permissions";
@@ -70,7 +70,7 @@ export function AppSidebar() {
       <SidebarHeader className="border-b border-sidebar-border/50">
         <Link to="/admin" onClick={closeOnMobile} className="flex items-center gap-2 px-2 py-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-md bg-card p-1 text-primary shadow-sm">
-            {logoUrl ? <img src={logoUrl} alt="Logo" className="h-7 w-7 object-contain" /> : <Store className="h-5 w-5" />}
+            {logoUrl ? <img src={logoUrl} alt="Logo" className="h-7 w-7 object-contain" /> : <img src={appIcon} alt="Gestion Stock" className="h-7 w-7 object-contain" />}
           </div>
           <div className="flex flex-col leading-tight group-data-[collapsible=icon]:hidden">
             <span className="text-display text-sm font-bold text-sidebar-foreground">{settings?.shop_name || "Ma boutique"}</span>

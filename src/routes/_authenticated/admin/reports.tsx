@@ -16,8 +16,17 @@ import { downloadTablePdf } from "@/lib/pdf-table";
 import { downloadReportPdf } from "@/lib/pdf";
 import { Download, FileDown } from "lucide-react";
 import { CashSessionsSection } from "@/components/admin-sections/cash-sessions-section";
+import { offlineQueryFn } from "@/lib/offline/query";
+import { cacheGet } from "@/lib/offline/store";
 
 export const Route = createFileRoute("/_authenticated/admin/reports")({ component: Page });
+
+type ReportSale = { code: string; total_usd: number; credit_usd: number | null; status: string; created_at: string; channel: string | null; due_date: string | null; customers: { name: string } | null };
+type ReportOrder = { code: string; total_usd: number; status: string; created_at: string };
+type ReportExpense = { amount_usd: number; created_at: string };
+type UnpaidPurchase = { code: string; total_usd: number; status: string; created_at: string; suppliers: { name: string } | null };
+type UnpaidSalary = { id: string; amount_usd: number; paid_at: string; status: string; employees: { full_name: string } | null };
+type UnpaidRent = { id: string; amount_usd: number; period_start: string; period_end: string; paid: boolean };
 
 function Page() {
   const { data: settings } = useSettings();
@@ -29,13 +38,96 @@ function Page() {
   const [to, setTo] = useState(today);
 
   const range = { gte: from, lte: `${to}T23:59:59` };
-  const { data: sales = [] } = useQuery({ queryKey: ["report-sales", from, to], queryFn: async () => (await supabase.from("sales").select("code, total_usd, credit_usd, status, created_at, channel, due_date, customers(name)").gte("created_at", range.gte).lte("created_at", range.lte)).data ?? [] });
-  const { data: orders = [] } = useQuery({ queryKey: ["report-orders", from, to], queryFn: async () => (await supabase.from("online_orders").select("code, total_usd, status, created_at").gte("created_at", range.gte).lte("created_at", range.lte)).data ?? [] });
-  const { data: exp = [] } = useQuery({ queryKey: ["report-exp", from, to], queryFn: async () => (await supabase.from("expenses").select("*").gte("created_at", range.gte).lte("created_at", range.lte)).data ?? [] });
+  const { data: sales = [] } = useQuery<ReportSale[]>({
+    queryKey: ["report-sales", from, to],
+    queryFn: offlineQueryFn(`query:report-sales:${from}:${to}`, async () => {
+      const { data, error } = await supabase.from("sales").select("code, total_usd, credit_usd, status, created_at, channel, due_date, customers(name)").gte("created_at", range.gte).lte("created_at", range.lte);
+      if (error) throw error;
+      return (data ?? []) as ReportSale[];
+    }, "table:sales", async (rows) => {
+      const customers = await cacheGet<Array<{ id: string; name: string }>>("table:customers") ?? [];
+      const customerNames = new Map(customers.map((customer) => [customer.id, customer.name]));
+      return rows
+        .filter((raw) => {
+          const createdAt = String((raw as Record<string, unknown>)["created_at"] ?? "");
+          return createdAt >= range.gte && createdAt <= range.lte;
+        })
+        .map((raw) => {
+          const sale = raw as Record<string, unknown>;
+          const customerId = sale["customer_id"];
+          return {
+            ...sale,
+            customers: typeof customerId === "string" ? { name: customerNames.get(customerId) ?? "" } : null,
+          } as ReportSale;
+        });
+    }),
+  });
+  const { data: orders = [] } = useQuery<ReportOrder[]>({
+    queryKey: ["report-orders", from, to],
+    queryFn: offlineQueryFn(`query:report-orders:${from}:${to}`, async () => {
+      const { data, error } = await supabase.from("online_orders").select("code, total_usd, status, created_at").gte("created_at", range.gte).lte("created_at", range.lte);
+      if (error) throw error;
+      return data ?? [];
+    }, "table:online_orders", (rows) => rows.filter((raw) => {
+      const createdAt = String((raw as Record<string, unknown>)["created_at"] ?? "");
+      return createdAt >= range.gte && createdAt <= range.lte;
+    }) as ReportOrder[]),
+  });
+  const { data: exp = [] } = useQuery<ReportExpense[]>({
+    queryKey: ["report-exp", from, to],
+    queryFn: offlineQueryFn(`query:report-exp:${from}:${to}`, async () => {
+      const { data, error } = await supabase.from("expenses").select("*").gte("created_at", range.gte).lte("created_at", range.lte);
+      if (error) throw error;
+      return (data ?? []) as ReportExpense[];
+    }, "table:expenses", (rows) => rows.filter((raw) => {
+      const createdAt = String((raw as Record<string, unknown>)["created_at"] ?? "");
+      return createdAt >= range.gte && createdAt <= range.lte;
+    }) as ReportExpense[]),
+  });
   // Credit à payer sources: unpaid purchases + unpaid salaries + unpaid rent
-  const { data: purchasesUnpaid = [] } = useQuery({ queryKey: ["report-purchases-unpaid"], queryFn: async () => (await supabase.from("purchases").select("code,total_usd,status,created_at,suppliers(name)").in("status", ["ordered", "draft"])).data ?? [] });
-  const { data: salariesUnpaid = [] } = useQuery({ queryKey: ["report-salaries-unpaid"], queryFn: async () => (await supabase.from("salary_payments").select("id,amount_usd,paid_at,status,employees(full_name)").eq("status", "pending")).data ?? [] });
-  const { data: rentUnpaid = [] } = useQuery({ queryKey: ["report-rent-unpaid"], queryFn: async () => (await supabase.from("rent_payments").select("id,amount_usd,period_start,period_end,paid").eq("paid", false)).data ?? [] });
+  const { data: purchasesUnpaid = [] } = useQuery<UnpaidPurchase[]>({
+    queryKey: ["report-purchases-unpaid"],
+    queryFn: offlineQueryFn("query:report-purchases-unpaid", async () => {
+      const { data, error } = await supabase.from("purchases").select("code,total_usd,status,created_at,suppliers(name)").in("status", ["ordered", "draft"]);
+      if (error) throw error;
+      return (data ?? []) as UnpaidPurchase[];
+    }, "table:purchases", async (rows) => {
+      const suppliers = await cacheGet<Array<{ id: string; name: string }>>("table:suppliers") ?? [];
+      const supplierNames = new Map(suppliers.map((supplier) => [supplier.id, supplier.name]));
+      return rows.filter((raw) => {
+        const status = (raw as Record<string, unknown>)["status"];
+        return status === "ordered" || status === "draft";
+      }).map((raw) => {
+        const purchase = raw as Record<string, unknown>;
+        const supplierId = purchase["supplier_id"];
+        return { ...purchase, suppliers: typeof supplierId === "string" ? { name: supplierNames.get(supplierId) ?? "" } : null } as UnpaidPurchase;
+      });
+    }),
+  });
+  const { data: salariesUnpaid = [] } = useQuery<UnpaidSalary[]>({
+    queryKey: ["report-salaries-unpaid"],
+    queryFn: offlineQueryFn("query:report-salaries-unpaid", async () => {
+      const { data, error } = await supabase.from("salary_payments").select("id,amount_usd,paid_at,status,employees(full_name)").eq("status", "pending");
+      if (error) throw error;
+      return (data ?? []) as UnpaidSalary[];
+    }, "table:salary_payments", async (rows) => {
+      const employees = await cacheGet<Array<{ id: string; full_name: string }>>("table:employees") ?? [];
+      const employeeNames = new Map(employees.map((employee) => [employee.id, employee.full_name]));
+      return rows.filter((raw) => (raw as Record<string, unknown>)["status"] === "pending").map((raw) => {
+        const salary = raw as Record<string, unknown>;
+        const employeeId = salary["employee_id"];
+        return { ...salary, employees: typeof employeeId === "string" ? { full_name: employeeNames.get(employeeId) ?? "" } : null } as UnpaidSalary;
+      });
+    }),
+  });
+  const { data: rentUnpaid = [] } = useQuery<UnpaidRent[]>({
+    queryKey: ["report-rent-unpaid"],
+    queryFn: offlineQueryFn("query:report-rent-unpaid", async () => {
+      const { data, error } = await supabase.from("rent_payments").select("id,amount_usd,period_start,period_end,paid").eq("paid", false);
+      if (error) throw error;
+      return (data ?? []) as UnpaidRent[];
+    }, "table:rent_payments", (rows) => rows.filter((raw) => (raw as Record<string, unknown>)["paid"] === false) as UnpaidRent[]),
+  });
 
   const totalSales = sales.filter((s) => s.status === "completed").reduce((a, s) => a + Number(s.total_usd), 0);
   // Seules les commandes confirmées comptent (en attente / annulées / remboursées exclues)

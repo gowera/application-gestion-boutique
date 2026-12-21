@@ -1,15 +1,18 @@
 import { createFileRoute, useNavigate, Link, redirect } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
+import { Capacitor } from "@capacitor/core";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { useLogoUrl } from "@/lib/logo";
+import appIcon from "@/assets/brand/gestion-stock-icon.png";
 import { STAFF_ROLES } from "@/lib/permissions";
-import { setOfflineUnlocked, type OfflineProfile } from "@/lib/offline/auth";
+import { getOfflineProfile, setOfflineUnlocked, type OfflineProfile } from "@/lib/offline/auth";
 import { setLocalUser } from "@/lib/offline/store";
+import { getBootstrapProgress, restoreBootstrapMeta, subscribeBootstrap } from "@/lib/offline/bootstrap";
+import { syncNow } from "@/lib/offline/sync";
 
 async function landingFor(userId: string): Promise<"/admin"> {
   const { data } = await supabase.from("user_roles").select("role").eq("user_id", userId);
@@ -30,6 +33,16 @@ export const Route = createFileRoute("/auth")({
   ssr: false,
   beforeLoad: async () => {
     if (typeof window !== "undefined" && window.conetecDesktop) return;
+    if (Capacitor.isNativePlatform()) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData.session) {
+        if (getOfflineProfile()) throw redirect({ to: "/admin" });
+        return;
+      }
+      await restoreBootstrapMeta(sessionData.session.user.id);
+      if (getBootstrapProgress().ready) throw redirect({ to: "/admin" });
+      return;
+    }
     const { data } = await supabase.auth.getUser();
     if (data.user) throw redirect({ to: await landingFor(data.user.id) });
   },
@@ -38,18 +51,19 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
-  const logoUrl = useLogoUrl();
   const [mode, setMode] = useState<"login" | "signup">("login");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [loading, setLoading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [offlinePin, setOfflinePin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
   const [desktop, setDesktop] = useState(false);
   const [localOnly, setLocalOnly] = useState(false);
   const [setupProfile, setSetupProfile] = useState<OfflineProfile | null>(null);
+  const bootstrapProgress = useSyncExternalStore(subscribeBootstrap, getBootstrapProgress, getBootstrapProgress);
 
   useEffect(() => {
     const bridge = window.conetecDesktop;
@@ -79,6 +93,43 @@ function AuthPage() {
           return toast.error("Ce compte n’a pas accès à la gestion de boutique.");
         }
         setSetupProfile({ userId: data.user.id, email: data.user.email ?? email, roles });
+        return;
+      }
+      if (Capacitor.isNativePlatform()) {
+        const { data: userRoles, error: rolesError } = await supabase
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", data.user.id);
+        if (rolesError) {
+          setLoading(false);
+          return toast.error(rolesError.message);
+        }
+        const roles = (userRoles ?? []).map((row) => row.role as string);
+        if (!roles.some((role) => (STAFF_ROLES as string[]).includes(role))) {
+          setLoading(false);
+          return toast.error("Ce compte n’a pas accès à la gestion de boutique.");
+        }
+        setDownloading(true);
+        try {
+          setLocalUser(data.user.id);
+          await restoreBootstrapMeta(data.user.id);
+          await syncNow(true);
+          const progress = getBootstrapProgress();
+          if (!progress.ready) {
+            throw new Error(progress.error ?? "Le téléchargement des données locales a échoué.");
+          }
+          const profile = { userId: data.user.id, email: data.user.email ?? email, roles };
+          setOfflineUnlocked(profile);
+          setDownloading(false);
+          setLoading(false);
+          if (progress.error) toast.warning(`Données téléchargées avec des éléments ignorés : ${progress.error}`);
+          else toast.success("Connexion réussie. Vos données sont disponibles hors ligne.");
+          navigate({ to: "/admin", replace: true });
+        } catch (error) {
+          setDownloading(false);
+          setLoading(false);
+          toast.error(error instanceof Error ? error.message : "Impossible de télécharger les données.");
+        }
         return;
       }
       setLoading(false);
@@ -130,7 +181,7 @@ function AuthPage() {
     <div className="flex min-h-screen items-center justify-center bg-hero-gradient px-4">
       <div className="w-full max-w-md">
         <Link to="/" className="mb-6 flex items-center justify-center gap-2 text-foreground">
-          {logoUrl && <img src={logoUrl} alt="Logo" className="h-12 w-12 rounded-md bg-background/90 object-contain p-1" />}
+          <img src={appIcon} alt="Gestion Stock" className="h-12 w-12 rounded-md bg-background/90 object-contain p-1" />
           <span className="text-display text-xl font-bold">Gestion de stock</span>
         </Link>
 
@@ -142,7 +193,9 @@ function AuthPage() {
             <p className="mt-1 text-sm text-muted-foreground">
               {setupProfile
                 ? "Définissez un PIN pour protéger les données stockées uniquement sur cet ordinateur."
-                : mode === "login" ? "Accédez à votre espace de gestion." : "Créez votre compte de gestion."}
+                : downloading
+                  ? `Téléchargement des données : ${bootstrapProgress.current ?? "préparation"} (${bootstrapProgress.completed}/${bootstrapProgress.total})`
+                  : mode === "login" ? "Accédez à votre espace de gestion. Après la première connexion, vos données seront disponibles hors ligne." : "Créez votre compte de gestion."}
             </p>
             {desktop && localOnly ? (
               <div className="mt-6 space-y-4">
@@ -162,23 +215,23 @@ function AuthPage() {
             ) : <form className="mt-6 space-y-4" onSubmit={submit}>
               {mode === "signup" && (
                 <div>
-                  <Label>Nom complet</Label>
-                  <Input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+                  <Label htmlFor="full-name">Nom complet</Label>
+                  <Input id="full-name" name="name" autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
                 </div>
               )}
               <div>
-                <Label>Email</Label>
-                <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
+                <Label htmlFor="email">Email</Label>
+                <Input id="email" name="email" type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
               </div>
               <div>
-                <Label>Mot de passe</Label>
-                <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} autoComplete={mode === "login" ? "current-password" : "new-password"} />
+                <Label htmlFor="password">Mot de passe</Label>
+                <Input id="password" name="password" type="password" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} autoComplete={mode === "login" ? "current-password" : "new-password"} />
               </div>
               <Button type="submit" className="w-full" size="lg" disabled={loading}>
-                {loading ? "Patientez..." : mode === "login" ? "Se connecter" : "Créer le compte"}
+                {downloading ? "Téléchargement des données…" : loading ? "Patientez..." : mode === "login" ? "Se connecter" : "Créer le compte"}
               </Button>
             </form>}
-            {!desktop && <button
+            {!desktop && !Capacitor.isNativePlatform() && <button
               type="button"
               onClick={() => setMode(mode === "login" ? "signup" : "login")}
               className="mt-4 w-full text-center text-sm text-muted-foreground hover:text-foreground"

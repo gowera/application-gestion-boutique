@@ -13,6 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { useSettings, formatMoney, convertToUsd, type Currency } from "@/lib/currency";
 import { formatDate } from "@/lib/format";
 import { isCountedOrder } from "@/lib/order-status";
+import { offlineQueryFn } from "@/lib/offline/query";
+import { cacheGet } from "@/lib/offline/store";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
@@ -39,16 +41,37 @@ function Page() {
   });
   const qc = useQueryClient();
 
-  const { data: cats = [] } = useQuery<ExpenseCategory[]>({ queryKey: ["exp-cats"], queryFn: async () => (await supabase.from("expense_categories").select("*").order("name")).data as ExpenseCategory[] ?? [] });
+  const { data: cats = [] } = useQuery<ExpenseCategory[]>({ queryKey: ["exp-cats"], queryFn: offlineQueryFn("query:expense-categories", async () => (await supabase.from("expense_categories").select("*").order("name")).data as ExpenseCategory[] ?? [], "table:expense_categories") });
   const { data: rows = [] } = useQuery<ExpenseRow[]>({
     queryKey: ["expenses"],
-    queryFn: async () => (await supabase.from("expenses").select("*, expense_categories(name)").order("spent_at", { ascending: false }).limit(200)).data as ExpenseRow[] ?? [],
+    queryFn: offlineQueryFn("query:expenses", async () => (await supabase.from("expenses").select("*, expense_categories(name)").order("spent_at", { ascending: false }).limit(200)).data as ExpenseRow[] ?? [], "table:expenses", async (cachedRows) => {
+      const categories = await cacheGet<ExpenseCategory[]>("table:expense_categories") ?? [];
+      const names = new Map(categories.map((category) => [category.id, category.name]));
+      return cachedRows.map((raw) => {
+        const row = raw as Record<string, unknown>;
+        return { ...row, expense_categories: { name: names.get(String(row["category_id"])) ?? null } } as ExpenseRow;
+      });
+    }),
   });
-  const { data: rentRows = [] } = useQuery<RentRow[]>({ queryKey: ["rent-expenses"], queryFn: async () => (await supabase.from("rent_payments").select("*").order("period_start", { ascending: false })).data as RentRow[] ?? [] });
-  const { data: salaryRows = [] } = useQuery<SalaryRow[]>({ queryKey: ["salary-expenses"], queryFn: async () => (await supabase.from("salary_payments").select("*, employees(full_name)").order("paid_at", { ascending: false })).data as SalaryRow[] ?? [] });
-  const { data: purchaseRows = [] } = useQuery<PurchaseRow[]>({ queryKey: ["purchase-expenses"], queryFn: async () => (await supabase.from("purchases").select("*, suppliers(name)").order("created_at", { ascending: false })).data as PurchaseRow[] ?? [] });
-  const { data: sales = [] } = useQuery<Array<{ total_usd: number; status: string }>>({ queryKey: ["report-sales-short"], queryFn: async () => (await supabase.from("sales").select("total_usd,status")).data as Array<{ total_usd: number; status: string }> ?? [] });
-  const { data: orders = [] } = useQuery<Array<{ total_usd: number; status: string }>>({ queryKey: ["report-orders-short"], queryFn: async () => (await supabase.from("online_orders").select("total_usd,status")).data as Array<{ total_usd: number; status: string }> ?? [] });
+  const { data: rentRows = [] } = useQuery<RentRow[]>({ queryKey: ["rent-expenses"], queryFn: offlineQueryFn("query:rent-expenses", async () => (await supabase.from("rent_payments").select("*").order("period_start", { ascending: false })).data as RentRow[] ?? [], "table:rent_payments") });
+  const { data: salaryRows = [] } = useQuery<SalaryRow[]>({ queryKey: ["salary-expenses"], queryFn: offlineQueryFn("query:salary-expenses", async () => (await supabase.from("salary_payments").select("*, employees(full_name)").order("paid_at", { ascending: false })).data as SalaryRow[] ?? [], "table:salary_payments", async (cachedRows) => {
+    const employees = await cacheGet<Array<{ id: string; full_name: string }>>("table:employees") ?? [];
+    const names = new Map(employees.map((employee) => [employee.id, employee.full_name]));
+    return cachedRows.map((raw) => {
+      const row = raw as Record<string, unknown>;
+      return { ...row, employees: { full_name: names.get(String(row["employee_id"])) ?? null } } as SalaryRow;
+    });
+  }) });
+  const { data: purchaseRows = [] } = useQuery<PurchaseRow[]>({ queryKey: ["purchase-expenses"], queryFn: offlineQueryFn("query:purchase-expenses", async () => (await supabase.from("purchases").select("*, suppliers(name)").order("created_at", { ascending: false })).data as PurchaseRow[] ?? [], "table:purchases", async (cachedRows) => {
+    const suppliers = await cacheGet<Array<{ id: string; name: string }>>("table:suppliers") ?? [];
+    const names = new Map(suppliers.map((supplier) => [supplier.id, supplier.name]));
+    return cachedRows.map((raw) => {
+      const row = raw as Record<string, unknown>;
+      return { ...row, suppliers: { name: names.get(String(row["supplier_id"])) ?? null } } as PurchaseRow;
+    });
+  }) });
+  const { data: sales = [] } = useQuery<Array<{ total_usd: number; status: string }>>({ queryKey: ["report-sales-short"], queryFn: offlineQueryFn("query:report-sales-short", async () => (await supabase.from("sales").select("total_usd,status")).data as Array<{ total_usd: number; status: string }> ?? [], "table:sales") });
+  const { data: orders = [] } = useQuery<Array<{ total_usd: number; status: string }>>({ queryKey: ["report-orders-short"], queryFn: offlineQueryFn("query:report-orders-short", async () => (await supabase.from("online_orders").select("total_usd,status")).data as Array<{ total_usd: number; status: string }> ?? [], "table:online_orders") });
 
   const aggregatedRows = useMemo<AggregatedExpense[]>(() => {
     const manual = (rows ?? []).map((row) => ({

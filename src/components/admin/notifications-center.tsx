@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CheckCheck } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
+import { offlineQueryFn } from "@/lib/offline/query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -26,11 +27,11 @@ export function NotificationsCenter() {
 
   const { data: notifications = [] } = useQuery({
     queryKey: ["notifications"],
-    queryFn: async () => {
+    queryFn: offlineQueryFn("query:notifications-center", async () => {
       const { data, error } = await supabase.from("notifications").select("*").order("created_at", { ascending: false }).limit(20);
       if (error) throw error;
       return (data ?? []) as NotificationRow[];
-    },
+    }, "table:notifications", (rows) => [...rows].sort((a, b) => String(b["created_at"]).localeCompare(String(a["created_at"]))).slice(0, 20) as NotificationRow[]),
     refetchInterval: 5000,
   });
 

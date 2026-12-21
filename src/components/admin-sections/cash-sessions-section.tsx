@@ -14,6 +14,8 @@ import { Banknote, PlayCircle, StopCircle, Download } from "lucide-react";
 import { toast } from "sonner";
 import { useCurrentUser } from "@/hooks/use-auth";
 import { downloadTablePdf } from "@/lib/pdf-table";
+import { offlineQueryFn } from "@/lib/offline/query";
+import { cacheGet } from "@/lib/offline/store";
 
 type Session = {
   id: string; opened_at: string; closed_at: string | null;
@@ -30,11 +32,15 @@ export function CashSessionsSection() {
 
   const { data: active } = useQuery({
     queryKey: ["cash-session-active", user?.id], enabled: !!user?.id,
-    queryFn: async () => (await supabase.from("cash_sessions").select("*").eq("user_id", user!.id).is("closed_at", null).order("opened_at", { ascending: false }).limit(1).maybeSingle()).data as Session | null,
+    queryFn: offlineQueryFn(`query:cash-session-active:${user?.id ?? ""}`, async () => (await supabase.from("cash_sessions").select("*").eq("user_id", user!.id).is("closed_at", null).order("opened_at", { ascending: false }).limit(1).maybeSingle()).data as Session | null, "table:cash_sessions", (rows) => rows.map((raw) => raw as Session)
+      .filter((session) => session.user_id === user?.id && session.closed_at == null)
+      .sort((a, b) => b.opened_at.localeCompare(a.opened_at))[0] ?? null),
   });
   const { data: history } = useQuery({
     queryKey: ["cash-session-history"],
-    queryFn: async () => (await supabase.from("cash_sessions").select("*").order("opened_at", { ascending: false }).limit(30)).data as Session[] | null,
+    queryFn: offlineQueryFn("query:cash-session-history", async () => (await supabase.from("cash_sessions").select("*").order("opened_at", { ascending: false }).limit(30)).data as Session[] | null, "table:cash_sessions", (rows) => rows.map((raw) => raw as Session)
+      .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+      .slice(0, 30) as Session[]),
   });
 
   const [openFloat, setOpenFloat] = useState(0);
@@ -51,12 +57,21 @@ export function CashSessionsSection() {
 
   const { data: expected } = useQuery({
     queryKey: ["cash-session-expected", active?.id], enabled: !!active?.id,
-    queryFn: async () => {
-      const { data } = await supabase.from("sales").select("id, payments(method, amount_usd)").eq("session_id", active!.id).eq("status", "completed");
+    queryFn: offlineQueryFn(`query:cash-session-expected:${active?.id ?? ""}`, async () => {
+      const { data, error } = await supabase.from("sales").select("id, payments(method, amount_usd)").eq("session_id", active!.id).eq("status", "completed");
+      if (error) throw error;
       const cash = (data ?? []).flatMap((s: { payments?: { method: string; amount_usd: number }[] }) => s.payments ?? [])
         .filter((p) => p.method === "cash").reduce((a, p) => a + Number(p.amount_usd || 0), 0);
       return Number(active!.opening_amount) + cash;
-    },
+    }, "table:sales", async (rows) => {
+      const sales = rows.map((raw) => raw as Record<string, unknown>)
+        .filter((sale) => sale["session_id"] === active?.id && sale["status"] === "completed");
+      const saleIds = new Set(sales.map((sale) => String(sale["id"])));
+      const payments = await cacheGet<Array<{ sale_id: string; method: string; amount_usd: number }>>("table:payments") ?? [];
+      const cash = payments.filter((payment) => saleIds.has(payment.sale_id) && payment.method === "cash")
+        .reduce((sum, payment) => sum + Number(payment.amount_usd || 0), 0);
+      return Number(active?.opening_amount ?? 0) + cash;
+    }),
   });
 
   const closeSess = useMutation({

@@ -17,12 +17,22 @@ function withReadTimeout<T>(promise: Promise<T>): Promise<T> {
  * Enveloppe une requête React Query : les données réussies sont mises en cache
  * local, et en cas de coupure réseau on renvoie la dernière version connue.
  */
-export function offlineQueryFn<T>(cacheKey: string, fn: () => Promise<T>, bootstrapKey?: string) {
+export function offlineQueryFn<T>(
+  cacheKey: string,
+  fn: () => Promise<T>,
+  bootstrapKey?: string,
+  mapBootstrapRows?: (rows: unknown[]) => T | Promise<T>,
+) {
   return async (): Promise<T> => {
     const desktopLocal = typeof window !== "undefined" && Boolean(window.conetecDesktop);
-    const cached = desktopLocal
-      ? undefined
-      : await cacheGet<T>(cacheKey) ?? (bootstrapKey ? await cacheGet<T>(bootstrapKey) : undefined);
+    let cached = desktopLocal ? undefined : await cacheGet<T>(cacheKey);
+    if (!desktopLocal && cached === undefined && bootstrapKey) {
+      const rows = await cacheGet<unknown>(bootstrapKey);
+      if (rows !== undefined) {
+        if (!Array.isArray(rows)) throw new Error(`Le jeu de données local « ${bootstrapKey} » est invalide.`);
+        cached = mapBootstrapRows ? await mapBootstrapRows(rows) : rows as T;
+      }
+    }
     if (!desktopLocal && isOffline() && cached !== undefined) return cached;
     try {
       const data = await withReadTimeout(fn());

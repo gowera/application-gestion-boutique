@@ -12,9 +12,14 @@
     "format": "prettier --write .",
     "electron:build": "vite build",
     "electron:package:win": "npm run electron:build && node electron/package-windows.cjs",
-    "electron:installer:win": "node electron/build-installer.cjs"
+    "electron:installer:win": "node electron/build-installer.cjs",
+    "android:web": "vite build --config vite.config.android.ts",
+    "android:sync": "npm run android:web && cap sync android",
+    "android:apk": "npm run android:sync && cd android && gradlew assembleDebug"
   },
   "dependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/core": "^6.2.4",
     "@fontsource/hanken-grotesk": "^5.3.0",
     "@fontsource/inter": "^5.2.8",
     "@fontsource/space-grotesk": "^5.2.10",
@@ -79,6 +84,7 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@capacitor/cli": "^6.2.4",
     "@electron/packager": "^20.3.0",
     "@eslint/js": "^9.32.0",
     "@lovable.dev/vite-tanstack-config": "2.27.1",
@@ -114,5 +120,8 @@
   "author": "GestionStock",
   "config": {
     "forge": {}
+  },
+  "allowScripts": {
+    "esbuild": true
   }
 }

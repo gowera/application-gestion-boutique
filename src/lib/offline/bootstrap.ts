@@ -15,11 +15,14 @@ export type BootstrapProgress = {
 };
 
 const DATASETS = [
-  "shop_settings", "user_roles", "products", "categories", "product_images", "product_suppliers", "customers",
-  "customer_ledger", "sales", "sale_items", "payments",
-  "document_registry", "stock_movements", "expenses", "expense_categories", "cash_sessions",
-  "suppliers", "purchases", "purchase_items", "employees", "salary_payments", "rent_payments",
-  "interventions", "quote_requests", "notifications", "team_members", "activity_log",
+  "shop_settings", "shops", "shop_memberships", "user_roles", "profiles", "settings",
+  "products", "categories", "product_images", "product_suppliers", "customers", "customer_addresses",
+  "customer_ledger", "sales", "sale_items", "payments", "online_orders", "order_items",
+  "document_registry", "document_counters", "shop_document_counters", "documents_settings",
+  "stock_movements", "expenses", "expense_categories", "cash_sessions", "suppliers", "purchases",
+  "purchase_items", "employees", "salary_payments", "rent_payments", "interventions",
+  "quote_requests", "message_replies", "invitations", "notifications", "team_members", "activity_log",
+  "favorites", "product_reviews",
 ] as const;
 
 let progress: BootstrapProgress = {

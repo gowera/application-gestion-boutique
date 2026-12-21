@@ -8,6 +8,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
+import { Capacitor } from "@capacitor/core";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -82,6 +83,22 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+
+  useEffect(() => {
+    if (
+      !Capacitor.isNativePlatform() ||
+      window.location.hostname !== "application-gestion-boutique-gamma.vercel.app" ||
+      !("serviceWorker" in navigator)
+    ) {
+      return;
+    }
+
+    void navigator.serviceWorker
+      .register("/service-worker.js", { scope: "/" })
+      .catch((error: unknown) => {
+        console.error("Impossible d’activer le cache hors ligne de l’application.", error);
+      });
+  }, []);
 
   useEffect(() => {
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {

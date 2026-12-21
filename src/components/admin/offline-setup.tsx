@@ -10,7 +10,7 @@ import { useCurrentUser, useMyRoles } from "@/hooks/use-auth";
 import { toast } from "sonner";
 import { setLocalUser } from "@/lib/offline/store";
 
-const serverProgress = { running: false, completed: 0, total: 29, current: null, ready: false, lastBootstrapAt: null, error: null };
+const serverProgress = getBootstrapProgress();
 
 export function OfflineSetup() {
   const { user } = useCurrentUser();
@@ -31,7 +31,7 @@ export function OfflineSetup() {
     }
     // À chaque ouverture : on relit l'état local puis on rapatrie les données du
     // serveur vers la base locale (JSON) dès qu'une connexion est disponible.
-    void restoreBootstrapMeta(userId).then(() => syncNow(true))
+    void restoreBootstrapMeta(userId).then(() => syncNow())
       .catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Impossible de lire la base locale."));
     if (window.conetecDesktop) void window.conetecDesktop.hasOfflinePin().then((hasPin) => setNeedsPin(!hasPin));
   }, [userId]);

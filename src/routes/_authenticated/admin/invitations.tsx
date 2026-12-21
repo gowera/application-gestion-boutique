@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { offlineQueryFn } from "@/lib/offline/query";
 import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ function Page() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [role, setRole] = useState("admin");
-  const { data: invitations = [] } = useQuery({ queryKey: ["invitations"], queryFn: async () => (await supabase.from("invitations").select("*").order("created_at", { ascending: false })).data ?? [] });
+  const { data: invitations = [] } = useQuery({ queryKey: ["invitations"], queryFn: offlineQueryFn("query:invitations", async () => (await supabase.from("invitations").select("*").order("created_at", { ascending: false })).data ?? [], "table:invitations") });
 
   const invite = useMutation({
     mutationFn: async () => {

@@ -32,7 +32,7 @@ export const Route = createFileRoute("/_authenticated")({
     const user = sessionData.session?.user;
     if (!user) {
       const offlineProfile = getOfflineProfile();
-      if (!offlineProfile || navigator.onLine) throw redirect({ to: "/auth" });
+      if (!offlineProfile) throw redirect({ to: "/auth" });
       setLocalUser(offlineProfile.userId);
       await loadDocumentTemplates();
       const isStaff = offlineProfile.roles.some((role) => (STAFF_ROLES as string[]).includes(role));

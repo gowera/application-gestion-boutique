@@ -17,6 +17,9 @@ let state: SyncState = {
   lastSyncAt: null,
   lastError: null,
 };
+let syncPromise: Promise<{ sent: number; failed: number }> | null = null;
+let syncRequestedWhileRunning = false;
+let forceDownloadQueued = false;
 
 const listeners = new Set<() => void>();
 
@@ -85,13 +88,35 @@ async function pushOne(op: OutboxOp): Promise<boolean> {
 }
 
 /** Rejoue la file d'attente. Sans réseau ou sans session, ne fait rien. */
-export async function syncNow(forceDownload = false): Promise<{ sent: number; failed: number }> {
+export function syncNow(forceDownload = false): Promise<{ sent: number; failed: number }> {
   if (typeof window !== "undefined" && window.conetecDesktop) {
     emit({ online: false, syncing: false });
-    return { sent: 0, failed: 0 };
+    return Promise.resolve({ sent: 0, failed: 0 });
   }
+  if (syncPromise) {
+    syncRequestedWhileRunning = true;
+    if (forceDownload) forceDownloadQueued = true;
+    return syncPromise;
+  }
+  forceDownloadQueued = forceDownload;
+  syncPromise = (async () => {
+    let result = { sent: 0, failed: 0 };
+    do {
+      syncRequestedWhileRunning = false;
+      const force = forceDownloadQueued;
+      forceDownloadQueued = false;
+      result = await runSync(force);
+    } while (syncRequestedWhileRunning);
+    return result;
+  })().finally(() => {
+    syncPromise = null;
+  });
+  return syncPromise;
+}
+
+async function runSync(forceDownload: boolean): Promise<{ sent: number; failed: number }> {
   if (state.syncing) return { sent: 0, failed: 0 };
-  if (isOffline()) {
+  if (isOffline() && !forceDownload) {
     emit({ online: false });
     await refreshPending();
     return { sent: 0, failed: 0 };
@@ -136,19 +161,10 @@ export async function syncNow(forceDownload = false): Promise<{ sent: number; fa
 export async function retryOperation(id: string): Promise<boolean> {
   if (typeof window !== "undefined" && window.conetecDesktop) return false;
   const list = await outboxList();
-  const op = list.find((o) => o.id === id);
-  if (!op) return false;
+  if (!list.some((op) => op.id === id)) return false;
   if (isOffline()) return false;
-  emit({ syncing: true });
-  try {
-    return await pushOne(op);
-  } catch (e) {
-    await outboxUpdate(op.id, { tries: op.tries + 1, error: (e as Error).message });
-    return false;
-  } finally {
-    await refreshPending();
-    emit({ syncing: false, lastSyncAt: new Date().toISOString() });
-  }
+  await syncNow();
+  return !(await outboxList()).some((op) => op.id === id);
 }
 
 /** Abandonne définitivement une opération en échec. */
