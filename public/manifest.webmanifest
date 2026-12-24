@@ -1,33 +1,42 @@
 {
-  "id": "/",
-  "name": "Gestion de stock & vente directe",
-  "short_name": "Gestion Stock",
-  "description": "Gérez vos produits, ventes et documents, même hors ligne.",
-  "lang": "fr",
-  "start_url": "/auth",
-  "scope": "/",
-  "display": "standalone",
-  "orientation": "any",
   "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "description": "Application de gestion de stock et de vente directe, personnalisable pour votre boutique.",
+  "dir": "ltr",
+  "display": "fullscreen",
+  "name": "Gestion Stock",
+  "orientation": "any",
+  "scope": "/",
+  "short_name": "Gestion Stock",
+  "start_url": "https://application-gestion-boutique-gamma.vercel.app/",
+  "theme_color": "#82f1cb",
   "icons": [
     {
-      "src": "/icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
+      "src": "https://application-gestion-boutique-gamma.vercel.app/favicon.ico",
+      "type": "image/x-icon",
+      "sizes": "256x256",
+      "isSquare": true,
+      "isPng": false,
+      "isWebp": false,
+      "isJpg": false,
+      "width": 256,
+      "is512x512": false,
+      "is256x256": true,
+      "is192x192": false
     },
     {
-      "src": "/icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
+      "src": "https://application-gestion-boutique-gamma.vercel.app/favicon.ico",
+      "type": "image/x-icon",
+      "sizes": "256x256",
+      "isSquare": true,
+      "isPng": false,
+      "isWebp": false,
+      "isJpg": false,
+      "width": 256,
+      "is512x512": false,
+      "is256x256": true,
+      "is192x192": false
     }
-  ]
+  ],
+  "id": "2",
+  "lang": "fr"
 }
