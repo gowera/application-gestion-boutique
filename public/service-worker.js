@@ -1,6 +1,6 @@
-const CACHE_NAME = "gestion-stock-shell-v1";
+const CACHE_NAME = "gestion-stock-shell-v2";
 const APP_SHELL_URL = new URL("/auth", self.location.origin).href;
-const STATIC_ASSET = /\.(?:css|ico|jpe?g|js|mjs|png|svg|ttf|webp|woff2?)$/i;
+const STATIC_ASSET = /\.(?:css|ico|jpe?g|js|mjs|png|svg|ttf|webmanifest|webp|woff2?)$/i;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
